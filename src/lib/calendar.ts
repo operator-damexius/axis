@@ -1,6 +1,6 @@
 import "server-only";
 
-import { google } from "googleapis";
+import { auth, calendar } from "googleapis/build/src/apis/calendar";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { oauthAccounts } from "@/db/schema";
@@ -37,12 +37,12 @@ async function getCalendarClient(userId: string) {
     throw new Error("Google OAuth credentials are required for Calendar sync.");
   }
 
-  const authClient = new google.auth.OAuth2(clientId, clientSecret);
+  const authClient = new auth.OAuth2(clientId, clientSecret);
   authClient.setCredentials({
     refresh_token: await decryptRefreshToken(account.refreshToken),
   });
 
-  return google.calendar({ version: "v3", auth: authClient });
+  return calendar({ version: "v3", auth: authClient });
 }
 
 export async function upsertCalendarAssignment(

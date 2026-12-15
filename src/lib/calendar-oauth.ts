@@ -1,6 +1,6 @@
 import "server-only";
 
-import { google } from "googleapis";
+import { auth } from "googleapis/build/src/apis/calendar";
 
 export const calendarScope = "https://www.googleapis.com/auth/calendar.events.owned";
 export const calendarCookie = "axis-calendar-oauth";
@@ -24,5 +24,5 @@ export function calendarOAuthConfig() {
   ) {
     throw new Error("GOOGLE_CALENDAR_REDIRECT_URI is invalid.");
   }
-  return { url, client: new google.auth.OAuth2(clientId, clientSecret, url.href) };
+  return { url, client: new auth.OAuth2(clientId, clientSecret, url.href) };
 }

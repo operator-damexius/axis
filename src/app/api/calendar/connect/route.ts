@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { Auth } from "googleapis";
 import { calendarCookie, calendarOAuthConfig, calendarScope } from "@/lib/calendar-oauth";
 import { createCalendarOAuthState } from "@/lib/calendar-oauth-state";
 import { getCalendarEncryptionKeyBytes } from "@/lib/refresh-token-crypto";
@@ -29,14 +28,15 @@ export async function POST(request: Request) {
       path: "/",
       maxAge: 600,
     });
-    return NextResponse.redirect(client.generateAuthUrl({
+    const authorizationUrl = new URL(client.generateAuthUrl({
       access_type: "offline",
       prompt: "consent",
       scope: [calendarScope],
       state,
-      code_challenge_method: Auth.CodeChallengeMethod.S256,
-      code_challenge: challenge,
-    }), 303);
+    }));
+    authorizationUrl.searchParams.set("code_challenge_method", "S256");
+    authorizationUrl.searchParams.set("code_challenge", challenge);
+    return NextResponse.redirect(authorizationUrl, 303);
   } catch (error) {
     console.error("Axis Calendar connection could not start", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.redirect(new URL("/portal?calendar=unavailable", request.url), 303);
