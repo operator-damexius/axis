@@ -1,8 +1,8 @@
 import "server-only";
 
 import { auth } from "googleapis/build/src/apis/calendar";
+export { calendarScope } from "./calendar-oauth-result";
 
-export const calendarScope = "https://www.googleapis.com/auth/calendar.events.owned";
 export const calendarCookie = "axis-calendar-oauth";
 
 export function calendarOAuthConfig() {

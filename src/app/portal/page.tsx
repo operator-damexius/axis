@@ -33,7 +33,8 @@ export default async function PortalHome({
   const calendarMessages: Record<string, string> = {
     connected: "Calendar connected. New or updated assignments can now sync.",
     cancelled: "Calendar connection was cancelled.",
-    denied: "Calendar permission was not granted. Please try again.",
+    denied: "Google did not confirm the required Calendar permission. Please try again.",
+    missing_refresh_token: "Google did not provide the token needed for ongoing Calendar sync. Contact an administrator.",
     invalid: "Calendar connection expired. Please try again.",
     unavailable: "Calendar connection is not configured yet. Contact an administrator.",
     failed: "Calendar connection failed. Please try again or contact an administrator.",

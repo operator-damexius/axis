@@ -5,6 +5,14 @@ import {
   createCalendarOAuthState,
   verifyCalendarOAuthState,
 } from "../src/lib/calendar-oauth-state.ts";
+import { calendarAuthorizationProblem, calendarScope } from "../src/lib/calendar-oauth-result.ts";
+
+test("Calendar authorization identifies missing permission or refresh token", () => {
+  assert.equal(calendarAuthorizationProblem({ scope: calendarScope, refresh_token: "token" }), null);
+  assert.equal(calendarAuthorizationProblem({ scope: calendarScope }), "missing_refresh_token");
+  assert.equal(calendarAuthorizationProblem({ scope: "other", refresh_token: "token" }), "denied");
+  assert.equal(calendarAuthorizationProblem({}), "denied");
+});
 
 test("Calendar authorization state binds the PKCE verifier to the initiating user", async () => {
   const key = crypto.getRandomValues(new Uint8Array(32));
