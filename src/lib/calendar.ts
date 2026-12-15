@@ -1,7 +1,7 @@
 import "server-only";
 
 import { google } from "googleapis";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { oauthAccounts } from "@/db/schema";
 import { decryptRefreshToken } from "@/lib/refresh-token-crypto";
@@ -23,9 +23,10 @@ async function getCalendarClient(userId: string) {
     .where(
       and(
         eq(oauthAccounts.userId, userId),
-        eq(oauthAccounts.provider, "google"),
+        inArray(oauthAccounts.provider, ["google-calendar", "google"]),
       ),
     )
+    .orderBy(desc(sql`${oauthAccounts.provider} = 'google-calendar'`))
     .limit(1);
 
   if (!account?.refreshToken) return null;

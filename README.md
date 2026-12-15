@@ -21,9 +21,8 @@ Router, TypeScript, Tailwind CSS, Neon Managed Auth, Drizzle, and Neon Postgres.
    owner access when its profile is first created. That account must verify
    its email before its profile can be created. Other new accounts receive
    the member role. This is a server-only setting.
-5. Google Calendar sync still needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-   and a 32-byte base64 `GOOGLE_TOKEN_ENCRYPTION_KEY`. Calendar sync is not
-   connected to newly created Managed Auth accounts yet.
+5. To enable the optional Google Calendar connection, follow the Calendar setup
+   below. Google sign-in works independently of Calendar access.
 6. Apply the app schema to a new branch with:
 
    ```sh
@@ -41,6 +40,30 @@ own assignments but cannot mutate them.
 Axis profiles are bound to the Managed Auth user ID, not an email address.
 If a legacy profile has a different ID, an administrator must review and
 migrate that account explicitly; matching email alone does not grant access.
+
+## Google Calendar
+
+1. In Google Cloud, enable the Google Calendar API and configure the OAuth
+   consent screen. The app requests the `calendar.events.owned` scope to create,
+   update, and delete assignments on a member's primary calendar.
+2. Create a Web application OAuth client. Add the exact authorized redirect URI
+   `https://axis-member-portal.damexius.workers.dev/api/calendar/callback`.
+   For local development, separately add
+   `http://localhost:3000/api/calendar/callback`.
+3. Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, the matching
+   `GOOGLE_CALENDAR_REDIRECT_URI`, and a stable, randomly generated 32-byte
+   base64 `GOOGLE_TOKEN_ENCRYPTION_KEY` as server-side environment variables.
+   Store secrets securely, including in Cloudflare Worker runtime secrets; do
+   not commit them or share them in chat. Changing the encryption key makes
+   previously saved Calendar refresh tokens unreadable.
+4. Deploy the application. Each member can use **Connect Google Calendar** on
+   the portal and explicitly grant access. New or edited assignments are
+   synced; existing assignments are not automatically backfilled.
+
+Google's testing mode limits access to configured test users and may expire
+refresh tokens. Public use of this sensitive scope can require Google
+verification. Calendar connection is separate from Neon Managed Auth's shared
+Google sign-in credentials.
 
 ## Chat schema development
 
@@ -140,6 +163,7 @@ Add these values as Cloudflare Worker secrets or variables before deploying:
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_TOKEN_ENCRYPTION_KEY`
+- `GOOGLE_CALENDAR_REDIRECT_URI`
 
 Add the production app origin to the Neon Auth trusted domains for the
 production branch. Configure Google as an OAuth provider in Neon Auth if

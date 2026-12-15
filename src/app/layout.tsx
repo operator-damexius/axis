@@ -23,6 +23,10 @@ export const metadata: Metadata = {
   },
   description:
     "The member space for Pivot Protocol: conversations, schedules, and member benefits in one place.",
+  icons: {
+    icon: "/axis-logo.png",
+    apple: "/axis-logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

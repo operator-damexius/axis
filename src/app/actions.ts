@@ -127,7 +127,7 @@ export async function updateProfile(formData: FormData) {
 const assignmentSchema = z
   .object({
     id: z.string().uuid().optional(),
-    assignedTo: z.string().uuid(),
+    assignedTo: z.string().trim().min(1).max(255),
     title: z.string().trim().min(3).max(160),
     description: z.string().trim().max(4000),
     startTime: z.string().datetime(),
@@ -199,9 +199,8 @@ export async function createAssignment(
   if (!assignee) invalidInput("Choose an existing member.");
 
   const id = crypto.randomUUID();
-  const [assignment] = await db.transaction(async (tx) => {
-    const [created] = await tx
-      .insert(assignments)
+  const [created] = await db.batch([
+    db.insert(assignments)
       .values({
         id,
         assignedTo: value.assignedTo,
@@ -212,16 +211,16 @@ export async function createAssignment(
         endTime: new Date(value.endTime),
         status: value.status,
       })
-      .returning();
-    await tx.insert(auditLogs).values({
+      .returning(),
+    db.insert(auditLogs).values({
       id: crypto.randomUUID(),
       actorId: actor.id,
       action: "assignment.created",
       targetId: id,
       details: { assignedTo: value.assignedTo, title: value.title },
-    });
-    return [created];
-  });
+    }),
+  ]);
+  const assignment = created[0];
 
   const result = await syncCalendar(assignment);
   revalidatePath("/portal");
@@ -245,9 +244,8 @@ export async function updateAssignment(
     .limit(1);
   if (!existing) invalidInput("That assignment no longer exists.");
 
-  const [updated] = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(assignments)
+  const [rows] = await db.batch([
+    db.update(assignments)
       .set({
         assignedTo: value.assignedTo,
         title: value.title,
@@ -255,11 +253,12 @@ export async function updateAssignment(
         startTime: new Date(value.startTime),
         endTime: new Date(value.endTime),
         status: value.status,
+        googleEventId: existing.assignedTo === value.assignedTo ? existing.googleEventId : null,
         updatedAt: new Date(),
       })
       .where(eq(assignments.id, value.id!))
-      .returning();
-    await tx.insert(auditLogs).values({
+      .returning(),
+    db.insert(auditLogs).values({
       id: crypto.randomUUID(),
       actorId: actor.id,
       action: "assignment.updated",
@@ -270,16 +269,17 @@ export async function updateAssignment(
         title: value.title,
         status: value.status,
       },
-    });
-    return [row];
-  });
+    }),
+  ]);
+  const updated = rows[0];
 
   if (
     existing.assignedTo !== updated.assignedTo &&
     existing.googleEventId
   ) {
     try {
-      await deleteCalendarAssignment(existing.assignedTo, existing.googleEventId);
+      const removal = await deleteCalendarAssignment(existing.assignedTo, existing.googleEventId);
+      if (!removal.connected) throw new Error("Previous assignee is not connected to Calendar.");
     } catch (error) {
       console.error(
         "Axis previous Google Calendar event removal failed",
@@ -320,16 +320,16 @@ export async function deleteAssignment(
     .limit(1);
   if (!existing) invalidInput("That assignment no longer exists.");
 
-  await db.transaction(async (tx) => {
-    await tx.delete(assignments).where(eq(assignments.id, existing.id));
-    await tx.insert(auditLogs).values({
+  await db.batch([
+    db.delete(assignments).where(eq(assignments.id, existing.id)),
+    db.insert(auditLogs).values({
       id: crypto.randomUUID(),
       actorId: actor.id,
       action: "assignment.deleted",
       targetId: existing.id,
       details: { assignedTo: existing.assignedTo, title: existing.title },
-    });
-  });
+    }),
+  ]);
 
   let result: ActionState = { status: "success", message: "Assignment deleted." };
   try {
@@ -341,6 +341,11 @@ export async function deleteAssignment(
       result = {
         status: "success",
         message: "Assignment and its Google Calendar event were deleted.",
+      };
+    } else if (existing.googleEventId) {
+      result = {
+        status: "error",
+        message: "The assignment was deleted, but its Calendar event could not be removed because the assignee is disconnected.",
       };
     }
   } catch (error) {

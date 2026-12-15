@@ -13,7 +13,7 @@ function bytesToBase64(value: Uint8Array) {
   return btoa(binary);
 }
 
-async function getEncryptionKey() {
+export function getCalendarEncryptionKeyBytes() {
   const encoded = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
   if (!encoded) {
     throw new Error("GOOGLE_TOKEN_ENCRYPTION_KEY is required for Calendar sync.");
@@ -23,8 +23,11 @@ async function getEncryptionKey() {
   if (rawKey.byteLength !== 32) {
     throw new Error("GOOGLE_TOKEN_ENCRYPTION_KEY must decode to 32 bytes.");
   }
+  return rawKey;
+}
 
-  return crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, [
+async function getEncryptionKey() {
+  return crypto.subtle.importKey("raw", getCalendarEncryptionKeyBytes(), "AES-GCM", false, [
     "encrypt",
     "decrypt",
   ]);

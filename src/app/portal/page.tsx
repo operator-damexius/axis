@@ -22,9 +22,22 @@ const dateLabel = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-export default async function PortalHome() {
+export default async function PortalHome({
+  searchParams,
+}: {
+  searchParams: Promise<{ calendar?: string }>;
+}) {
   const actor = await getCurrentActor();
   if (!actor) return null;
+  const { calendar } = await searchParams;
+  const calendarMessages: Record<string, string> = {
+    connected: "Calendar connected. New or updated assignments can now sync.",
+    cancelled: "Calendar connection was cancelled.",
+    denied: "Calendar permission was not granted. Please try again.",
+    invalid: "Calendar connection expired. Please try again.",
+    unavailable: "Calendar connection is not configured yet. Contact an administrator.",
+    failed: "Calendar connection failed. Please try again or contact an administrator.",
+  };
 
   const [threads, upcomingAssignments, availablePerks] = await Promise.all([
     db
@@ -251,6 +264,15 @@ export default async function PortalHome() {
               )}
               {actor.calendarConnected ? "Google Calendar connected" : "Google Calendar not connected"}
             </div>
+            {!actor.calendarConnected ? (
+              <form action="/api/calendar/connect" method="post" className="calendar-connect">
+                <p>Google will ask for access to view, change, and delete events on calendars you own. Axis uses it to sync assignments.</p>
+                <button className="button button-outline" type="submit">Connect Google Calendar</button>
+              </form>
+            ) : null}
+            {calendar && calendarMessages[calendar] ? (
+              <p className="calendar-message" role="status">{calendarMessages[calendar]}</p>
+            ) : null}
           </section>
 
           <section className="rail-section rail-perks">
