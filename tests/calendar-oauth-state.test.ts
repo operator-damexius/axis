@@ -5,13 +5,34 @@ import {
   createCalendarOAuthState,
   verifyCalendarOAuthState,
 } from "../src/lib/calendar-oauth-state.ts";
-import { calendarAuthorizationProblem, calendarScope } from "../src/lib/calendar-oauth-result.ts";
+import {
+  calendarAuthorizationProblem,
+  calendarScope,
+  resolveCalendarGrantedScopes,
+} from "../src/lib/calendar-oauth-result.ts";
 
 test("Calendar authorization identifies missing permission or refresh token", () => {
   assert.equal(calendarAuthorizationProblem({ scope: calendarScope, refresh_token: "token" }), null);
   assert.equal(calendarAuthorizationProblem({ scope: calendarScope }), "missing_refresh_token");
   assert.equal(calendarAuthorizationProblem({ scope: "other", refresh_token: "token" }), "denied");
   assert.equal(calendarAuthorizationProblem({}), "denied");
+});
+
+test("Calendar authorization verifies missing token scopes with Google", async () => {
+  const getTokenInfo = async () => ({ aud: "client", scopes: [calendarScope] });
+  assert.equal(await resolveCalendarGrantedScopes({ access_token: "token" }, "client", getTokenInfo), calendarScope);
+  assert.equal(await resolveCalendarGrantedScopes({ scope: calendarScope }, "client", async () => {
+    throw new Error("Unexpected token lookup");
+  }), calendarScope);
+  assert.equal(await resolveCalendarGrantedScopes({}, "client", getTokenInfo), "");
+  assert.equal(await resolveCalendarGrantedScopes({ access_token: "token" }, "client", async () => ({
+    aud: "client",
+    scopes: ["other"],
+  })), "other");
+  await assert.rejects(resolveCalendarGrantedScopes({ access_token: "token" }, "other-client", getTokenInfo));
+  await assert.rejects(resolveCalendarGrantedScopes({ access_token: "token" }, "client", async () => {
+    throw new Error("Google token verification failed");
+  }));
 });
 
 test("Calendar authorization state binds the PKCE verifier to the initiating user", async () => {

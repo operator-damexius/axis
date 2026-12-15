@@ -24,5 +24,5 @@ export function calendarOAuthConfig() {
   ) {
     throw new Error("GOOGLE_CALENDAR_REDIRECT_URI is invalid.");
   }
-  return { url, client: new auth.OAuth2(clientId, clientSecret, url.href) };
+  return { url, clientId, client: new auth.OAuth2(clientId, clientSecret, url.href) };
 }
