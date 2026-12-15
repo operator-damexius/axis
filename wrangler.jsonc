@@ -2,7 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "axis-member-portal",
   "main": ".open-next/worker.js",
-  "upload_source_maps": true,
+  "upload_source_maps": false,
+  "keep_vars": true,
   "compatibility_date": "2026-12-14",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {

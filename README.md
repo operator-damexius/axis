@@ -165,6 +165,10 @@ Add these values as Cloudflare Worker secrets or variables before deploying:
 - `GOOGLE_TOKEN_ENCRYPTION_KEY`
 - `GOOGLE_CALENDAR_REDIRECT_URI`
 
+Wrangler preserves dashboard-managed variables on deployment (`keep_vars`).
+Source map uploads are disabled because the bundled maps exceed Cloudflare's
+size limit, so production stack traces will not be mapped to source files.
+
 Add the production app origin to the Neon Auth trusted domains for the
 production branch. Configure Google as an OAuth provider in Neon Auth if
 Google sign-in is enabled. Then run:
