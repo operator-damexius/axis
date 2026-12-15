@@ -1,69 +1,98 @@
 import Image from "next/image";
+import Link from "next/link";
+import { GoogleSignInButton } from "@/components/auth-buttons";
+
+const pillars = [
+  {
+    title: "Conversations",
+    copy: "Keep decisions, field notes, and questions together where members can find them.",
+  },
+  {
+    title: "Assignments",
+    copy: "Assignments stay visible to the people responsible for moving them forward.",
+  },
+  {
+    title: "Member perks",
+    copy: "Find partner benefits and access details in a space for members.",
+  },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="landing">
+      <header className="landing-nav">
+        <Link className="brand-lockup" href="/" aria-label="Axis for Pivot Protocol">
+          <span className="brand-symbol">
+            <Image src="/axis-logo.png" alt="" width={50} height={50} priority />
+          </span>
+          <span className="brand-name">axis<span>/</span>pivot</span>
+        </Link>
+        <span className="landing-nav-note">A member space for Pivot Protocol</span>
+        <Link className="text-button landing-member-link" href="/auth/sign-in">
+          Sign in
+        </Link>
+      </header>
+
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="landing-kicker"><span aria-hidden="true" /> Your space for Pivot Protocol</p>
+          <h1>Everything we do, together.</h1>
+          <p className="hero-description">
+            Conversations, assignments, and member perks. All in one place for
+            the Pivot Protocol community.
+          </p>
+          <div className="hero-actions">
+            <Link className="button button-primary" href="/auth/sign-up">
+              Create an account
+            </Link>
+            <GoogleSignInButton className="button button-google" />
+          </div>
+          <p className="hero-action-note">
+            For current Pivot Protocol members.{" "}
+            <Link href="/auth/sign-in">Sign in instead</Link>
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <div className="hero-mark-panel">
+          <div className="mark-heading">
+            <span>Pivot Protocol</span>
+            <span>Member space</span>
+          </div>
+          <Image
+            src="/pivot-protocol.png"
+            alt="Pivot Protocol angular crest"
+            width={760}
+            height={760}
+            priority
+            className="hero-mark"
+          />
+          <div className="mark-caption">
+            <span>Built for the people behind the work.</span>
+          </div>
         </div>
-      </main>
-    </div>
+      </section>
+
+      <section className="pillar-section" aria-labelledby="pillar-heading">
+        <div className="section-intro">
+          <p className="landing-section-label">Inside Axis</p>
+          <h2 id="pillar-heading">A little more connected.</h2>
+          <p className="section-description">
+            Stay in the loop and find what you need to move forward.
+          </p>
+        </div>
+        <div className="pillar-list">
+          {pillars.map((pillar) => (
+            <article className="pillar" key={pillar.title}>
+              <h3>{pillar.title}</h3>
+              <p>{pillar.copy}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <footer className="landing-footer">
+        <span>Axis for Pivot Protocol</span>
+        <span>Private by design. Useful by default.</span>
+      </footer>
+    </main>
   );
 }
