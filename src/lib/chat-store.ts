@@ -29,6 +29,8 @@ const memberRow = z.object({
   name: z.string(),
   username: z.string().nullable(),
 });
+const conversationMemberRow = memberRow.extend({ bio: z.string().nullable() });
+export type ConversationMember = z.infer<typeof conversationMemberRow>;
 const conversationRow = z.object({
   id: z.string(),
   type: z.enum(["direct", "group"]),
@@ -51,6 +53,10 @@ const group = z.object({
 const message = conversation.extend({
   body: z.string().trim().min(1).max(8000),
 }).strict();
+const messageTarget = conversation.extend({ messageId: id }).strict();
+const messageEdit = messageTarget.extend({ body: message.shape.body }).strict();
+const target = conversation.extend({ memberId: id }).strict();
+const report = target.extend({ reason: z.string().trim().min(1).max(1000) }).strict();
 
 export class ChatAccessError extends Error {
   constructor() {
@@ -103,9 +109,16 @@ export function createChatStore(db: Database) {
            SELECT LEAST($1::text, $2::text) AS low, GREATEST($1::text, $2::text) AS high
            WHERE EXISTS (SELECT 1 FROM users WHERE id = $1)
              AND EXISTS (SELECT 1 FROM users WHERE id = $2)
+         ), allowed AS (
+           INSERT INTO chat_direct_blocks (user_low, user_high)
+           SELECT low, high FROM pair
+           ON CONFLICT (user_low, user_high) DO UPDATE
+           SET low_blocked = chat_direct_blocks.low_blocked
+           WHERE NOT chat_direct_blocks.low_blocked AND NOT chat_direct_blocks.high_blocked
+           RETURNING user_low AS low, user_high AS high
          ), conversation AS (
            INSERT INTO chat_conversations (id, type, created_by, direct_user_low, direct_user_high)
-           SELECT $3, 'direct', $1, low, high FROM pair
+           SELECT $3, 'direct', $1, low, high FROM allowed
            ON CONFLICT (direct_user_low, direct_user_high)
            DO UPDATE SET direct_user_low = EXCLUDED.direct_user_low
            RETURNING id
@@ -118,7 +131,7 @@ export function createChatStore(db: Database) {
          SELECT id FROM conversation`,
         [actorId, otherId, randomUUID()],
       );
-      if (!rows[0]) throw new Error("Member not found.");
+      if (!rows[0]) throw new ChatAccessError();
       return conversationIdRow.parse(rows[0]).id;
     },
 
@@ -170,6 +183,32 @@ export function createChatStore(db: Database) {
       });
     },
 
+    async listConversationMembers(input: z.input<typeof conversation>) {
+      const { actorId, conversationId } = conversation.parse(input);
+      const { rows } = await db.query(
+        `SELECT u.id, u.name, u.username, u.bio FROM chat_members mine
+         JOIN chat_members member ON member.conversation_id = mine.conversation_id
+         JOIN users u ON u.id = member.user_id
+         WHERE mine.user_id = $1 AND mine.conversation_id = $2
+         ORDER BY u.name, u.id`,
+        [actorId, conversationId],
+      );
+      if (!rows.length) throw new ChatAccessError();
+      return z.array(conversationMemberRow).parse(rows);
+    },
+
+    async listBlocked(actorId: string) {
+      id.parse(actorId);
+      const { rows } = await db.query(
+        `SELECT u.id, u.name, u.username FROM chat_direct_blocks b
+         JOIN users u ON u.id = CASE WHEN b.user_low = $1 THEN b.user_high ELSE b.user_low END
+         WHERE (b.user_low = $1 AND b.low_blocked) OR (b.user_high = $1 AND b.high_blocked)
+         ORDER BY u.name, u.id`,
+        [actorId],
+      );
+      return z.array(memberRow).parse(rows);
+    },
+
     async sendMessage(input: z.input<typeof message>) {
       const { actorId, conversationId, body } = message.parse(input);
       const { rows } = await db.query(
@@ -177,16 +216,123 @@ export function createChatStore(db: Database) {
            SELECT conversation_id, user_id FROM chat_members
            WHERE user_id = $1 AND conversation_id = $2
            FOR UPDATE
+         ), direct_pair AS (
+           SELECT c.direct_user_low AS low, c.direct_user_high AS high
+           FROM authorized a JOIN chat_conversations c ON c.id = a.conversation_id
+           WHERE c.type = 'direct'
+         ), allowed AS (
+           INSERT INTO chat_direct_blocks (user_low, user_high)
+           SELECT low, high FROM direct_pair
+           ON CONFLICT (user_low, user_high) DO UPDATE
+           SET low_blocked = chat_direct_blocks.low_blocked
+           WHERE NOT chat_direct_blocks.low_blocked AND NOT chat_direct_blocks.high_blocked
+           RETURNING user_low
          )
          INSERT INTO chat_messages (id, conversation_id, author_id, body)
          SELECT $3, authorized.conversation_id, authorized.user_id, $4
-         FROM authorized
+         FROM authorized JOIN chat_conversations c ON c.id = authorized.conversation_id
+         WHERE c.type = 'group' OR EXISTS (SELECT 1 FROM allowed)
          RETURNING id, conversation_id AS "conversationId", author_id AS "authorId",
                    body, created_at AS "createdAt"`,
         [actorId, conversationId, randomUUID(), body],
       );
       if (!rows[0]) throw new ChatAccessError();
       return chatMessageRow.parse(rows[0]);
+    },
+
+    async blockMember(input: z.input<typeof target>) {
+      const { actorId, conversationId, memberId } = target.parse(input);
+      const { rows } = await db.query(
+        `INSERT INTO chat_direct_blocks (user_low, user_high, low_blocked, high_blocked)
+         SELECT LEAST($1::text, $3::text), GREATEST($1::text, $3::text),
+                $1::text < $3::text, $1::text > $3::text
+         FROM chat_conversations c
+         JOIN chat_members mine ON mine.conversation_id = c.id AND mine.user_id = $1
+         JOIN chat_members other ON other.conversation_id = c.id AND other.user_id = $3
+         WHERE c.id = $2 AND c.type = 'direct' AND $1 <> $3
+         ON CONFLICT (user_low, user_high) DO UPDATE
+         SET low_blocked = chat_direct_blocks.low_blocked OR EXCLUDED.low_blocked,
+             high_blocked = chat_direct_blocks.high_blocked OR EXCLUDED.high_blocked
+         RETURNING user_low`,
+        [actorId, conversationId, memberId],
+      );
+      if (!rows[0]) throw new ChatAccessError();
+    },
+
+    async unblockMember(input: z.input<typeof direct>) {
+      const { actorId, otherId } = direct.parse(input);
+      const { rows } = await db.query(
+        `UPDATE chat_direct_blocks
+         SET low_blocked = CASE WHEN user_low = $1 THEN false ELSE low_blocked END,
+             high_blocked = CASE WHEN user_high = $1 THEN false ELSE high_blocked END
+         WHERE user_low = LEAST($1::text, $2::text) AND user_high = GREATEST($1::text, $2::text)
+           AND ((user_low = $1 AND low_blocked) OR (user_high = $1 AND high_blocked))
+         RETURNING user_low`,
+        [actorId, otherId],
+      );
+      if (!rows[0]) throw new ChatAccessError();
+    },
+
+    async reportMember(input: z.input<typeof report>) {
+      const { actorId, conversationId, memberId, reason } = report.parse(input);
+      const { rows } = await db.query(
+        `INSERT INTO chat_reports (id, reporter_id, reported_id, reason)
+         SELECT $4, mine.user_id, other.user_id, $5
+         FROM chat_members mine
+         JOIN chat_members other ON other.conversation_id = mine.conversation_id
+         WHERE mine.user_id = $1 AND mine.conversation_id = $2
+           AND other.user_id = $3 AND mine.user_id <> other.user_id
+         RETURNING id`,
+        [actorId, conversationId, memberId, randomUUID(), reason],
+      );
+      if (!rows[0]) throw new ChatAccessError();
+    },
+
+    async deleteDirect(input: z.input<typeof conversation>) {
+      const { actorId, conversationId } = conversation.parse(input);
+      const { rows } = await db.query(
+        `DELETE FROM chat_conversations c
+         WHERE c.id = $2 AND c.type = 'direct'
+           AND EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $1)
+         RETURNING c.id`,
+        [actorId, conversationId],
+      );
+      if (!rows[0]) throw new ChatAccessError();
+    },
+
+    async editMessage(input: z.input<typeof messageEdit>) {
+      const { actorId, conversationId, messageId, body } = messageEdit.parse(input);
+      const { rows } = await db.query(
+        `WITH authorized AS MATERIALIZED (
+           SELECT conversation_id, user_id FROM chat_members
+           WHERE user_id = $1 AND conversation_id = $2
+           FOR UPDATE
+         )
+         UPDATE chat_messages msg SET body = $4
+         FROM authorized
+         WHERE msg.id = $3 AND msg.conversation_id = authorized.conversation_id
+           AND msg.author_id = authorized.user_id
+         RETURNING msg.id`,
+        [actorId, conversationId, messageId, body],
+      );
+      if (!rows[0]) throw new ChatAccessError();
+    },
+
+    async deleteMessage(input: z.input<typeof messageTarget>) {
+      const { actorId, conversationId, messageId } = messageTarget.parse(input);
+      const { rows } = await db.query(
+        `WITH authorized AS MATERIALIZED (
+           SELECT conversation_id, user_id FROM chat_members
+           WHERE user_id = $1 AND conversation_id = $2
+           FOR UPDATE
+         )
+         DELETE FROM chat_messages msg USING authorized
+         WHERE msg.id = $3 AND msg.conversation_id = authorized.conversation_id
+           AND msg.author_id = authorized.user_id
+         RETURNING msg.id`,
+        [actorId, conversationId, messageId],
+      );
+      if (!rows[0]) throw new ChatAccessError();
     },
 
     async deleteGroup(input: z.input<typeof conversation>) {

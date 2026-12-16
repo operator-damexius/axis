@@ -14,7 +14,6 @@ import {
   users,
   type Role,
 } from "@/db/schema";
-import { deleteCalendarAssignment, upsertCalendarAssignment } from "@/lib/calendar";
 import { sanitizeBody } from "@/lib/content";
 import { requireActor, requireRole } from "@/lib/session";
 
@@ -156,35 +155,6 @@ function parseAssignment(formData: FormData) {
   return parsed.data;
 }
 
-async function syncCalendar(
-  assignment: typeof assignments.$inferSelect,
-): Promise<ActionState> {
-  try {
-    const result = await upsertCalendarAssignment(assignment);
-    if (!result.connected) {
-      return {
-        status: "success",
-        message: "Saved. The assignee has not connected Google Calendar, so no event was pushed.",
-      };
-    }
-
-    await db
-      .update(assignments)
-      .set({ googleEventId: result.eventId, updatedAt: new Date() })
-      .where(eq(assignments.id, assignment.id));
-    return { status: "success", message: "Saved and synced to the assignee’s Google Calendar." };
-  } catch (error) {
-    console.error(
-      "Axis Google Calendar sync failed",
-      error instanceof Error ? error.name : "UnknownError",
-    );
-    return {
-      status: "error",
-      message: "The assignment was saved, but Calendar sync failed. Check the assignee’s Google connection and retry.",
-    };
-  }
-}
-
 export async function createAssignment(
   _previous: ActionState,
   formData: FormData,
@@ -199,7 +169,7 @@ export async function createAssignment(
   if (!assignee) invalidInput("Choose an existing member.");
 
   const id = crypto.randomUUID();
-  const [created] = await db.batch([
+  await db.batch([
     db.insert(assignments)
       .values({
         id,
@@ -210,8 +180,7 @@ export async function createAssignment(
         startTime: new Date(value.startTime),
         endTime: new Date(value.endTime),
         status: value.status,
-      })
-      .returning(),
+      }),
     db.insert(auditLogs).values({
       id: crypto.randomUUID(),
       actorId: actor.id,
@@ -220,13 +189,10 @@ export async function createAssignment(
       details: { assignedTo: value.assignedTo, title: value.title },
     }),
   ]);
-  const assignment = created[0];
-
-  const result = await syncCalendar(assignment);
   revalidatePath("/portal");
   revalidatePath("/portal/schedule");
   revalidatePath("/portal/admin");
-  return result;
+  return { status: "success", message: "Assignment saved." };
 }
 
 export async function updateAssignment(
@@ -244,7 +210,7 @@ export async function updateAssignment(
     .limit(1);
   if (!existing) invalidInput("That assignment no longer exists.");
 
-  const [rows] = await db.batch([
+  await db.batch([
     db.update(assignments)
       .set({
         assignedTo: value.assignedTo,
@@ -253,11 +219,9 @@ export async function updateAssignment(
         startTime: new Date(value.startTime),
         endTime: new Date(value.endTime),
         status: value.status,
-        googleEventId: existing.assignedTo === value.assignedTo ? existing.googleEventId : null,
         updatedAt: new Date(),
       })
-      .where(eq(assignments.id, value.id!))
-      .returning(),
+      .where(eq(assignments.id, value.id!)),
     db.insert(auditLogs).values({
       id: crypto.randomUUID(),
       actorId: actor.id,
@@ -271,38 +235,10 @@ export async function updateAssignment(
       },
     }),
   ]);
-  const updated = rows[0];
-
-  if (
-    existing.assignedTo !== updated.assignedTo &&
-    existing.googleEventId
-  ) {
-    try {
-      const removal = await deleteCalendarAssignment(existing.assignedTo, existing.googleEventId);
-      if (!removal.connected) throw new Error("Previous assignee is not connected to Calendar.");
-    } catch (error) {
-      console.error(
-        "Axis previous Google Calendar event removal failed",
-        error instanceof Error ? error.name : "UnknownError",
-      );
-      revalidatePath("/portal/admin");
-      return {
-        status: "error",
-        message: "The assignment changed, but its old Calendar event could not be removed.",
-      };
-    }
-  }
-
-  const syncTarget = {
-    ...updated,
-    googleEventId:
-      existing.assignedTo === updated.assignedTo ? existing.googleEventId : null,
-  };
-  const result = await syncCalendar(syncTarget);
   revalidatePath("/portal");
   revalidatePath("/portal/schedule");
   revalidatePath("/portal/admin");
-  return result;
+  return { status: "success", message: "Assignment saved." };
 }
 
 export async function deleteAssignment(
@@ -331,38 +267,10 @@ export async function deleteAssignment(
     }),
   ]);
 
-  let result: ActionState = { status: "success", message: "Assignment deleted." };
-  try {
-    const calendarResult = await deleteCalendarAssignment(
-      existing.assignedTo,
-      existing.googleEventId,
-    );
-    if (calendarResult.connected) {
-      result = {
-        status: "success",
-        message: "Assignment and its Google Calendar event were deleted.",
-      };
-    } else if (existing.googleEventId) {
-      result = {
-        status: "error",
-        message: "The assignment was deleted, but its Calendar event could not be removed because the assignee is disconnected.",
-      };
-    }
-  } catch (error) {
-    console.error(
-      "Axis Google Calendar event deletion failed",
-      error instanceof Error ? error.name : "UnknownError",
-    );
-    result = {
-      status: "error",
-      message: "The assignment was deleted, but its Google Calendar event could not be removed.",
-    };
-  }
-
   revalidatePath("/portal");
   revalidatePath("/portal/schedule");
   revalidatePath("/portal/admin");
-  return result;
+  return { status: "success", message: "Assignment deleted." };
 }
 
 const perkSchema = z.object({

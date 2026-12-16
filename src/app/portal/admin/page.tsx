@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   assignments,
   auditLogs,
+  chatReports,
   perks,
   users,
 } from "@/db/schema";
@@ -29,7 +30,7 @@ export default async function AdminPage() {
   if (!actor) redirect("/");
   if (actor.role === "member") redirect("/portal");
 
-  const [members, assignmentRows, perkRows, history] = await Promise.all([
+  const [members, assignmentRows, perkRows, history, reports] = await Promise.all([
     db
       .select({
         id: users.id,
@@ -70,6 +71,9 @@ export default async function AdminPage() {
       .innerJoin(users, eq(auditLogs.actorId, users.id))
       .orderBy(desc(auditLogs.createdAt))
       .limit(30),
+    process.env.CHAT_ENABLED === "true"
+      ? db.select().from(chatReports).orderBy(desc(chatReports.createdAt)).limit(100)
+      : Promise.resolve([]),
   ]);
   const memberOptions = members.map(({ id, name, username }) => ({
     id,
@@ -112,6 +116,28 @@ export default async function AdminPage() {
           <p className="field-note">Only an owner can change member access.</p>
         ) : null}
       </section>
+
+      {process.env.CHAT_ENABLED === "true" && (
+        <section className="admin-section">
+          <div className="section-title-row">
+            <h2>Chat reports</h2>
+            <span>Latest 100 · UTC</span>
+          </div>
+          {reports.length ? <div className="admin-list">
+            {reports.map((report) => (
+              <article className="admin-record" key={report.id}>
+                <div className="admin-record-heading">
+                  <div>
+                    <h3>{members.find((member) => member.id === report.reportedId)?.name ?? "Unknown member"}</h3>
+                    <p>Reported by {members.find((member) => member.id === report.reporterId)?.name ?? "Unknown member"} · {dateLabel.format(report.createdAt)} UTC</p>
+                  </div>
+                </div>
+                <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{report.reason}</p>
+              </article>
+            ))}
+          </div> : <p className="rail-empty">No chat reports.</p>}
+        </section>
+      )}
 
       <section className="admin-section">
         <div className="section-title-row">

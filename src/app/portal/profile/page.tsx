@@ -52,7 +52,7 @@ export default async function ProfilePage() {
             <small id="profile-bio-hint">Up to 280 characters.</small>
           </label>
           <button className="button button-primary">Save profile</button>
-          <p className="field-note">Access level and Calendar connection are managed by the system, not your profile.</p>
+          <p className="field-note">Access level is managed by the system, not your profile.</p>
         </form>
       </section>
     </div>

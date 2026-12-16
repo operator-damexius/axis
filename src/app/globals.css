@@ -1520,6 +1520,24 @@ textarea:focus-visible,
   margin-bottom: 20px;
 }
 
+.calendar-create {
+  margin-bottom: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.calendar-create summary { cursor: pointer; font-weight: 600; }
+.calendar-create p { color: var(--ink-soft); }
+.calendar-month-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.calendar-month-heading h2 { font-size: 20px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.calendar-grid > strong { text-align: center; font-size: 13px; color: var(--quiet); }
+.calendar-day { min-height: 60px; border: 1px solid var(--line); padding: 6px; display: flex; flex-direction: column; }
+.calendar-day small { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.calendar-list-heading { margin-top: 32px; font-size: 20px; }
+.schedule-item details .form-stack { margin: 12px 0; }
+
 .schedule-list {
   border-top: 1px solid var(--line);
 }

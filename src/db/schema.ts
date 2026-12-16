@@ -139,6 +139,24 @@ export const assignments = pgTable(
   ],
 );
 
+export const personalCalendarEvents = pgTable(
+  "personal_calendar_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    startTime: timestamp("start_time", { withTimezone: true }).notNull(),
+    endTime: timestamp("end_time", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("personal_calendar_events_user_start_idx").on(table.userId, table.startTime),
+    check("personal_calendar_events_title_check", sql`length(trim(${table.title})) BETWEEN 1 AND 160`),
+    check("personal_calendar_events_time_check", sql`${table.endTime} > ${table.startTime}`),
+  ],
+);
+
 export const perks = pgTable("perks", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
@@ -279,6 +297,36 @@ export const chatMessages = pgTable(
       table.id,
     ),
     check("chat_messages_body_check", sql`length(trim(${table.body})) BETWEEN 1 AND 8000`),
+  ],
+);
+
+export const chatDirectBlocks = pgTable(
+  "chat_direct_blocks",
+  {
+    userLow: text("user_low").notNull().references(() => users.id, { onDelete: "cascade" }),
+    userHigh: text("user_high").notNull().references(() => users.id, { onDelete: "cascade" }),
+    lowBlocked: boolean("low_blocked").notNull().default(false),
+    highBlocked: boolean("high_blocked").notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userLow, table.userHigh] }),
+    check("chat_direct_blocks_pair_check", sql`${table.userLow} < ${table.userHigh}`),
+  ],
+);
+
+export const chatReports = pgTable(
+  "chat_reports",
+  {
+    id: text("id").primaryKey(),
+    reporterId: text("reporter_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    reportedId: text("reported_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("chat_reports_created_idx").on(table.createdAt),
+    check("chat_reports_reason_check", sql`length(trim(${table.reason})) BETWEEN 1 AND 1000`),
+    check("chat_reports_different_users_check", sql`${table.reporterId} <> ${table.reportedId}`),
   ],
 );
 

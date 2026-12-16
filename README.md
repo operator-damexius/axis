@@ -21,15 +21,13 @@ Router, TypeScript, Tailwind CSS, Neon Managed Auth, Drizzle, and Neon Postgres.
    owner access when its profile is first created. That account must verify
    its email before its profile can be created. Other new accounts receive
    the member role. This is a server-only setting.
-5. To enable the optional Google Calendar connection, follow the Calendar setup
-   below. Google sign-in works independently of Calendar access.
-6. Apply the app schema to a new branch with:
+5. Apply the app schema to a new branch with:
 
    ```sh
    npm run db:migrate
    ```
 
-7. Start the app:
+6. Start the app:
 
    ```sh
    npm run dev
@@ -41,29 +39,15 @@ Axis profiles are bound to the Managed Auth user ID, not an email address.
 If a legacy profile has a different ID, an administrator must review and
 migrate that account explicitly; matching email alone does not grant access.
 
-## Google Calendar
+## Axis calendar
 
-1. In Google Cloud, enable the Google Calendar API and configure the OAuth
-   consent screen. The app requests the `calendar.events.owned` scope to create,
-   update, and delete assignments on a member's primary calendar.
-2. Create a Web application OAuth client. Add the exact authorized redirect URI
-   `https://axis-member-portal.damexius.workers.dev/api/calendar/callback`.
-   For local development, separately add
-   `http://localhost:3000/api/calendar/callback`.
-3. Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, the matching
-   `GOOGLE_CALENDAR_REDIRECT_URI`, and a stable, randomly generated 32-byte
-   base64 `GOOGLE_TOKEN_ENCRYPTION_KEY` as server-side environment variables.
-   Store secrets securely, including in Cloudflare Worker runtime secrets; do
-   not commit them or share them in chat. Changing the encryption key makes
-   previously saved Calendar refresh tokens unreadable.
-4. Deploy the application. Each member can use **Connect Google Calendar** on
-   the portal and explicitly grant access. New or edited assignments are
-   synced; existing assignments are not automatically backfilled.
-
-Google's testing mode limits access to configured test users and may expire
-refresh tokens. Public use of this sensitive scope can require Google
-verification. Calendar connection is separate from Neon Managed Auth's shared
-Google sign-in credentials.
+Members have read-only calendars and can see their assigned tasks. Admins and
+owners can manage assignments and create, edit, and delete their own private
+personal events. Event times are entered and displayed in UTC. Axis does not sync
+with Google Calendar; Google sign-in remains available through Managed Auth.
+Existing events already copied to Google Calendar are not modified or deleted.
+Legacy Calendar tokens and connection fields are not removed automatically;
+members can revoke the former Calendar grant in their Google account settings.
 
 ## Chat schema development
 
@@ -76,9 +60,28 @@ The server-only chat service checks the current session on every operation,
 rejects actions from a page loaded under a different account, and enforces
 conversation membership. A work-in-progress portal preview is disabled unless
 `CHAT_ENABLED=true`; it requires the chat migration on the database it uses.
-The preview displays only the latest 50 messages and requires manual refresh.
-Realtime, presence, read receipts, unread indicators, and history pagination
-remain unimplemented. Do not enable this preview against production.
+The preview displays only the latest 50 messages. Optional live updates cover
+the selected conversation; the conversation list still requires refresh.
+Members can edit or permanently delete their own messages while they remain
+conversation members; deletion removes the message for everyone. Backups and
+database retention may retain older copies until their retention window expires.
+Either participant may permanently delete a direct conversation for both people;
+group deletion remains restricted to its creator. Direct-message blocks prevent
+both parties from starting or sending direct chats, but do not affect shared
+groups. Members may unblock from the conversation list. Reports contain the
+reporter, reported member, and submitted reason (not message history), and the
+latest 100 are visible to admins and owners in the command center.
+Notifications and muting, presence, read receipts, unread indicators, and history pagination remain
+unimplemented. Do not enable this preview against production.
+
+Set `CHAT_REALTIME_ENABLED=true`, `NEON_REALTIME_URL`, and the server-only
+`NEON_REALTIME_SECRET` for live messages on a Realtime-enabled test branch.
+Use `neon env pull --branch axis-chat-migration-check --service realtime
+--file .env.chat-realtime.local` to fetch the branch settings to a git-ignored
+file, then supply those values to the development process without printing
+the secret. If disabled, the preview falls back to manual refresh.
+Enabling Realtime for the first time permanently enables logical replication
+project-wide and restarts all project computes, including production.
 
 For a temporary local preview, stop only your own running Axis dev server, then
 in PowerShell use the previously migrated isolated test branch:
@@ -92,7 +95,8 @@ npm.cmd run dev
 ```
 
 Sign in at `http://localhost:3000/portal/messages`. Use a second account in a
-separate browser session and refresh to see new messages. This branch is a
+separate browser session; refresh to see new messages when live updates are
+disabled. This branch is a
 temporary copy of production data and expires on 2026-12-17 at 14:03 UTC;
 preview chat messages are not production messages. These environment changes
 apply only to that PowerShell session. Close it when finished.
@@ -101,6 +105,9 @@ To run the chat integration tests, apply the migrations to an isolated test
 branch, set `TEST_CHAT_DATABASE_URL` to that branch's direct connection string,
 and run `npm run test:chat-schema`. Tests roll back or remove their own
 generated fixtures. Never use the production connection for these tests.
+The `test:chat-realtime` integration test additionally requires
+`TEST_CHAT_REALTIME_URL` and `TEST_CHAT_REALTIME_SECRET` from that isolated
+branch. It creates and removes its own test users and conversations.
 
 ## Neon Object Storage
 
@@ -160,10 +167,6 @@ Add these values as Cloudflare Worker secrets or variables before deploying:
 - `NEON_AUTH_BASE_URL`
 - `NEON_AUTH_COOKIE_SECRET`
 - `INITIAL_OWNER_EMAIL`
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET`
-- `GOOGLE_TOKEN_ENCRYPTION_KEY`
-- `GOOGLE_CALENDAR_REDIRECT_URI`
 
 Wrangler preserves dashboard-managed variables on deployment (`keep_vars`).
 Source map uploads are disabled to avoid Cloudflare's size limit, so production

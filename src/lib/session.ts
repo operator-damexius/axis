@@ -14,7 +14,6 @@ export type Actor = {
   bio: string | null;
   avatarUrl: string | null;
   role: Role;
-  calendarConnected: boolean;
 };
 
 export async function getCurrentActor(): Promise<Actor | null> {
@@ -34,7 +33,6 @@ export async function getCurrentActor(): Promise<Actor | null> {
     bio: users.bio,
     avatarUrl: users.avatarUrl,
     role: users.role,
-    calendarConnected: users.calendarConnected,
   };
   return resolveProfile(
     { id: session.user.id, email, emailVerified: session.user.emailVerified },

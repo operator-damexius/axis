@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { and, asc, desc, eq, gte, inArray, ne } from "drizzle-orm";
 import { createReply, createThread, setThreadPinned } from "@/app/actions";
@@ -22,23 +21,9 @@ const dateLabel = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-export default async function PortalHome({
-  searchParams,
-}: {
-  searchParams: Promise<{ calendar?: string }>;
-}) {
+export default async function PortalHome() {
   const actor = await getCurrentActor();
   if (!actor) return null;
-  const { calendar } = await searchParams;
-  const calendarMessages: Record<string, string> = {
-    connected: "Calendar connected. New or updated assignments can now sync.",
-    cancelled: "Calendar connection was cancelled.",
-    denied: "Google did not confirm the required Calendar permission. Please try again.",
-    missing_refresh_token: "Google did not provide the token needed for ongoing Calendar sync. Contact an administrator.",
-    invalid: "Calendar connection expired. Please try again.",
-    unavailable: "Calendar connection is not configured yet. Contact an administrator.",
-    failed: "Calendar connection failed. Please try again or contact an administrator.",
-  };
 
   const [threads, upcomingAssignments, availablePerks] = await Promise.all([
     db
@@ -64,7 +49,6 @@ export default async function PortalHome({
         startTime: assignments.startTime,
         endTime: assignments.endTime,
         status: assignments.status,
-        googleEventId: assignments.googleEventId,
       })
       .from(assignments)
       .where(
@@ -222,7 +206,7 @@ export default async function PortalHome({
           <section className="rail-section">
             <div className="rail-heading">
               <h2>Coming up</h2>
-              <Link href="/portal/schedule">All tasks</Link>
+              <Link href="/portal/schedule">My calendar</Link>
             </div>
             {upcomingAssignments.length ? (
               <ul className="rail-list">
@@ -231,49 +215,12 @@ export default async function PortalHome({
                     <span className="task-date">{dateLabel.format(assignment.startTime)} UTC</span>
                     <strong>{assignment.title}</strong>
                     <span className="task-status">{assignment.status.replace("_", " ")}</span>
-                    {assignment.googleEventId ? (
-                      <span className="calendar-badge">
-                        <Image
-                          alt=""
-                          className="calendar-logo"
-                          height={16}
-                          src="/google-calendar.svg"
-                          unoptimized
-                          width={16}
-                        />
-                        Google Calendar synced
-                      </span>
-                    ) : null}
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="rail-empty">No upcoming assignments. You’re clear for now.</p>
             )}
-            <div className={`connection-note ${actor.calendarConnected ? "is-connected" : ""}`}>
-              {actor.calendarConnected ? (
-                <Image
-                  alt=""
-                  className="calendar-logo"
-                  height={16}
-                  src="/google-calendar.svg"
-                  unoptimized
-                  width={16}
-                />
-              ) : (
-                <span className="connection-indicator" />
-              )}
-              {actor.calendarConnected ? "Google Calendar connected" : "Google Calendar not connected"}
-            </div>
-            {!actor.calendarConnected ? (
-              <form action="/api/calendar/connect" method="post" className="calendar-connect">
-                <p>Google will ask for access to view, change, and delete events on calendars you own. Axis uses it to sync assignments.</p>
-                <button className="button button-outline" type="submit">Connect Google Calendar</button>
-              </form>
-            ) : null}
-            {calendar && calendarMessages[calendar] ? (
-              <p className="calendar-message" role="status">{calendarMessages[calendar]}</p>
-            ) : null}
           </section>
 
           <section className="rail-section rail-perks">

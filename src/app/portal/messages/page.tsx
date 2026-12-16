@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { removeGroup, startDirect } from "./actions";
-import { GroupForm, MessageComposer, MessageHistory } from "./messages-ui";
+import { removeGroup } from "./actions";
+import { BlockedMembers, ConversationMenu, DirectForm, GroupForm, MessageComposer, MessageHistory, MessageItem } from "./messages-ui";
+import { LiveHistory } from "./live-history";
 import { chat } from "@/lib/chat";
 import { requireActor } from "@/lib/session";
 import "./messages.css";
@@ -9,10 +10,6 @@ import "./messages.css";
 type Props = {
   searchParams: Promise<{ conversation?: string; q?: string }>;
 };
-
-const dateLabel = new Intl.DateTimeFormat("en", {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC",
-});
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
@@ -23,12 +20,20 @@ export default async function MessagesPage({ searchParams }: Props) {
   const actor = await requireActor();
   const params = await searchParams;
   const search = typeof params.q === "string" ? params.q.slice(0, 100) : "";
-  const [conversations, members] = await Promise.all([
+  const [conversations, members, blocked] = await Promise.all([
     chat.listConversations(actor.id),
     chat.listMembers(actor.id, search),
+    chat.listBlocked(actor.id),
   ]);
   const active = conversations.find((item) => item.id === params.conversation);
-  const messages = active ? await chat.listMessages(actor.id, active.id) : [];
+  const [messages, activeMembers] = active ? await Promise.all([
+    chat.listMessages(actor.id, active.id),
+    chat.listConversationMembers(actor.id, active.id),
+  ]) : [[], []];
+  const realtimeUrl = process.env.CHAT_REALTIME_ENABLED === "true" ? process.env.NEON_REALTIME_URL : undefined;
+  if (process.env.CHAT_REALTIME_ENABLED === "true" && (!realtimeUrl || !process.env.NEON_REALTIME_SECRET)) {
+    throw new Error("Chat Realtime is enabled but not configured.");
+  }
 
   return (
     <div className="portal-content messages-page">
@@ -39,7 +44,7 @@ export default async function MessagesPage({ searchParams }: Props) {
         </div>
       </div>
       <div className="messages-notice">
-        <p>Preview mode <span aria-hidden="true">/</span> Refresh to see new messages.</p>
+        <p>{realtimeUrl ? "Preview mode / Live messages in the selected conversation." : "Preview mode / Refresh to see new messages."}</p>
         <a href={active ? `/portal/messages?conversation=${encodeURIComponent(active.id)}` : "/portal/messages"}>Refresh messages</a>
       </div>
       <div className="messages-layout">
@@ -51,21 +56,24 @@ export default async function MessagesPage({ searchParams }: Props) {
           <div className="messages-list">
             {conversations.length === 0 && <p className="messages-muted">Start a conversation below.</p>}
             {conversations.map((item) => (
-              <Link
-                key={item.id}
-                href={`/portal/messages?conversation=${encodeURIComponent(item.id)}`}
-                className={`messages-conversation ${active?.id === item.id ? "is-active" : ""}`}
-                aria-current={active?.id === item.id ? "page" : undefined}
-              >
-                <span className="messages-avatar" aria-hidden="true">{initials(item.title)}</span>
-                <span className="messages-conversation-copy">
-                  <strong>{item.title}</strong>
-                  <span>{item.lastBody ?? (item.type === "group" ? "Group conversation" : "Start a conversation")}</span>
-                </span>
-              </Link>
+              <div className={`messages-conversation-row ${active?.id === item.id ? "is-active" : ""}`} key={item.id}>
+                <Link
+                  href={`/portal/messages?conversation=${encodeURIComponent(item.id)}`}
+                  className={`messages-conversation ${active?.id === item.id ? "is-active" : ""}`}
+                  aria-current={active?.id === item.id ? "page" : undefined}
+                >
+                  <span className="messages-avatar" aria-hidden="true">{initials(item.title)}</span>
+                  <span className="messages-conversation-copy">
+                    <strong>{item.title}</strong>
+                    <span>{item.lastBody ?? (item.type === "group" ? "Group conversation" : "Start a conversation")}</span>
+                  </span>
+                </Link>
+                {active?.id === item.id && <ConversationMenu key={item.id} actorId={actor.id} conversation={item} members={activeMembers} blocked={blocked} />}
+              </div>
             ))}
           </div>
           {conversations.length === 100 && <p className="messages-muted">Showing the latest 100 conversations.</p>}
+          <BlockedMembers actorId={actor.id} members={blocked} />
           <details className="messages-start" open={Boolean(search)}>
             <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14" /></svg> New conversation</summary>
             <form action="/portal/messages" className="messages-search">
@@ -77,14 +85,7 @@ export default async function MessagesPage({ searchParams }: Props) {
             {members.length === 0 ? <p className="messages-muted">No members found.</p> : (
               <div className="messages-member-list">
                 {members.map((member) => (
-                  <form action={startDirect} key={member.id}>
-                    <input type="hidden" name="actor" value={actor.id} />
-                    <input type="hidden" name="member" value={member.id} />
-                    <button className="messages-member" type="submit">
-                      <span>{member.name}</span>
-                      {member.username && <small>@{member.username}</small>}
-                    </button>
-                  </form>
+                  <DirectForm key={member.id} actorId={actor.id} member={member} />
                 ))}
               </div>
             )}
@@ -119,19 +120,16 @@ export default async function MessagesPage({ searchParams }: Props) {
                   </details>
                 )}
               </div>
-              <MessageHistory conversationId={active.id} latestMessageId={messages[0]?.id}>
+              {realtimeUrl ? (
+                <LiveHistory key={`${actor.id}:${active.id}`} actorId={actor.id} conversationId={active.id} url={realtimeUrl} />
+              ) : <MessageHistory conversationId={active.id} latestMessageId={messages[0]?.id}>
                 {messages.length === 50 && <p className="messages-muted">Showing the latest 50 messages.</p>}
                 {messages.length === 0 ? <p className="messages-muted">No messages yet. Say hello to get started.</p> :
                   [...messages].reverse().map((message) => (
-                    <article className={`message ${message.authorId === actor.id ? "is-own" : ""}`} key={message.id}>
-                      <div className="message-meta">
-                        <strong>{message.authorId === actor.id ? "You" : message.authorName}</strong>
-                        <time dateTime={message.createdAt.toISOString()}>{dateLabel.format(message.createdAt)} UTC</time>
-                      </div>
-                      <p>{message.body}</p>
-                    </article>
+                    <MessageItem key={message.id} id={message.id} actorId={actor.id} conversationId={active.id}
+                      authorId={message.authorId} authorName={message.authorName} body={message.body} createdAt={message.createdAt} />
                   ))}
-              </MessageHistory>
+              </MessageHistory>}
               <MessageComposer actorId={actor.id} conversationId={active.id} />
             </>
           ) : (

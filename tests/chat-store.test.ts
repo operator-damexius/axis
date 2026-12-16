@@ -34,22 +34,69 @@ test("chat operations enforce membership and group ownership", {
 
     const directId = await store.createDirect({ actorId: alice, otherId: bob });
     assert.equal(await store.createDirect({ actorId: bob, otherId: alice }), directId);
+    assert.equal((await store.listConversationMembers({ actorId: alice, conversationId: directId })).length, 2);
+    await assert.rejects(store.listConversationMembers({ actorId: outsider, conversationId: directId }), ChatAccessError);
+    await assert.rejects(store.blockMember({ actorId: outsider, conversationId: directId, memberId: alice }), ChatAccessError);
+    await assert.rejects(store.reportMember({ actorId: outsider, conversationId: directId, memberId: alice, reason: "No" }), ChatAccessError);
+    await assert.rejects(store.reportMember({ actorId: alice, conversationId: directId, memberId: alice, reason: "No" }), ChatAccessError);
+    await assert.rejects(store.reportMember({ actorId: alice, conversationId: directId, memberId: bob, reason: " " }));
+    await store.reportMember({ actorId: alice, conversationId: directId, memberId: bob, reason: " Test report " });
+    const reports = await client.query("SELECT reason FROM chat_reports WHERE reporter_id = $1 AND reported_id = $2", [alice, bob]);
+    assert.equal(reports.rows[0].reason, "Test report");
     assert.deepEqual(await store.listConversations(outsider), []);
     assert.deepEqual(await store.listMessages({ actorId: alice, conversationId: directId }), []);
     await assert.rejects(store.listMessages({ actorId: outsider, conversationId: directId }), ChatAccessError);
     await assert.rejects(store.sendMessage({ actorId: outsider, conversationId: directId, body: "No" }), ChatAccessError);
-    await store.sendMessage({ actorId: alice, conversationId: directId, body: " Hello " });
+    const sent = await store.sendMessage({ actorId: alice, conversationId: directId, body: " Hello " });
     const messages = await store.listMessages({ actorId: bob, conversationId: directId });
     assert.equal(messages.length, 1);
     assert.equal(messages[0].body, "Hello");
     assert.equal(messages[0].authorId, alice);
+    await assert.rejects(store.editMessage({ actorId: bob, conversationId: directId, messageId: sent.id, body: "No" }), ChatAccessError);
+    await assert.rejects(store.deleteMessage({ actorId: bob, conversationId: directId, messageId: sent.id }), ChatAccessError);
+    await assert.rejects(store.editMessage({ actorId: outsider, conversationId: directId, messageId: sent.id, body: "No" }), ChatAccessError);
+    await assert.rejects(store.deleteMessage({ actorId: outsider, conversationId: directId, messageId: sent.id }), ChatAccessError);
+    await assert.rejects(store.editMessage({ actorId: alice, conversationId: directId, messageId: sent.id, body: " " }));
+    await assert.rejects(store.editMessage({ actorId: alice, conversationId: directId, messageId: sent.id, body: "x".repeat(8001) }));
+    await store.editMessage({ actorId: alice, conversationId: directId, messageId: sent.id, body: " Fixed " });
+    assert.equal((await store.listMessages({ actorId: bob, conversationId: directId }))[0].body, "Fixed");
+    await store.deleteMessage({ actorId: alice, conversationId: directId, messageId: sent.id });
+    assert.deepEqual(await store.listMessages({ actorId: bob, conversationId: directId }), []);
+    await assert.rejects(store.deleteMessage({ actorId: alice, conversationId: directId, messageId: sent.id }), ChatAccessError);
     await assert.rejects(store.deleteGroup({ actorId: alice, conversationId: directId }), ChatAccessError);
 
+    await store.sendMessage({ actorId: bob, conversationId: directId, body: "Will be deleted for both" });
     await assert.rejects(store.createGroup({ actorId: alice, title: "Test", memberIds: ["missing"] }), /could not be found/);
     const groupId = await store.createGroup({ actorId: alice, title: "Group", memberIds: [bob] });
+    await store.blockMember({ actorId: alice, conversationId: directId, memberId: bob });
+    assert.deepEqual((await store.listBlocked(alice)).map((member) => member.id), [bob]);
+    assert.deepEqual(await store.listBlocked(bob), []);
+    await assert.rejects(store.sendMessage({ actorId: bob, conversationId: directId, body: "Blocked" }), ChatAccessError);
+    await assert.rejects(store.sendMessage({ actorId: alice, conversationId: directId, body: "Blocked" }), ChatAccessError);
+    await assert.rejects(store.createDirect({ actorId: bob, otherId: alice }), ChatAccessError);
+    await store.blockMember({ actorId: bob, conversationId: directId, memberId: alice });
+    await store.unblockMember({ actorId: alice, otherId: bob });
+    await assert.rejects(store.sendMessage({ actorId: alice, conversationId: directId, body: "Still blocked" }), ChatAccessError);
+    await store.blockMember({ actorId: alice, conversationId: directId, memberId: bob });
+    await store.unblockMember({ actorId: bob, otherId: alice });
+    await assert.rejects(store.deleteDirect({ actorId: outsider, conversationId: directId }), ChatAccessError);
+    await assert.rejects(store.deleteDirect({ actorId: alice, conversationId: groupId }), ChatAccessError);
+    await store.deleteDirect({ actorId: bob, conversationId: directId });
+    await assert.rejects(store.listMessages({ actorId: alice, conversationId: directId }), ChatAccessError);
+    assert.equal((await client.query("SELECT count(*)::int AS count FROM chat_messages WHERE conversation_id = $1", [directId])).rows[0].count, 0);
+    await assert.rejects(store.createDirect({ actorId: alice, otherId: bob }), ChatAccessError);
+    const groupMessage = await store.sendMessage({ actorId: bob, conversationId: groupId, body: "Before leaving" });
+    await store.unblockMember({ actorId: alice, otherId: bob });
+    const newDirectId = await store.createDirect({ actorId: alice, otherId: bob });
+    assert.notEqual(newDirectId, directId);
+    assert.deepEqual(await store.listMessages({ actorId: bob, conversationId: newDirectId }), []);
+    await assert.rejects(store.editMessage({ actorId: bob, conversationId: newDirectId, messageId: groupMessage.id, body: "No" }), ChatAccessError);
+    await assert.rejects(store.deleteMessage({ actorId: bob, conversationId: newDirectId, messageId: groupMessage.id }), ChatAccessError);
     await assert.rejects(store.deleteGroup({ actorId: bob, conversationId: groupId }), ChatAccessError);
     await assert.rejects(store.leaveGroup({ actorId: alice, conversationId: groupId }), ChatAccessError);
     await store.leaveGroup({ actorId: bob, conversationId: groupId });
+    await assert.rejects(store.editMessage({ actorId: bob, conversationId: groupId, messageId: groupMessage.id, body: "No" }), ChatAccessError);
+    await assert.rejects(store.deleteMessage({ actorId: bob, conversationId: groupId, messageId: groupMessage.id }), ChatAccessError);
     await assert.rejects(store.listMessages({ actorId: bob, conversationId: groupId }), ChatAccessError);
     await assert.rejects(store.sendMessage({ actorId: bob, conversationId: groupId, body: "No" }), ChatAccessError);
     await store.deleteGroup({ actorId: alice, conversationId: groupId });
@@ -93,6 +140,41 @@ test("concurrent direct creation and group departure remain safe", {
     });
     await first.query("BEGIN");
     transactionOpen = true;
+    await store(first).blockMember({ actorId: owner, conversationId: firstDirect, memberId: member });
+    const blockedSend = store(second).sendMessage({ actorId: member, conversationId: firstDirect, body: "Too late" })
+      .then(() => null, (error: unknown) => error);
+    let blockWaiting = false;
+    for (let attempt = 0; attempt < 50 && !blockWaiting; attempt++) {
+      const state = await first.query<{ blocked: boolean }>(
+        "SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked", [pid.rows[0].pid],
+      );
+      blockWaiting = state.rows[0].blocked;
+      if (!blockWaiting) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(blockWaiting, "send should wait for the pending block");
+    await first.query("COMMIT");
+    transactionOpen = false;
+    assert.ok(await blockedSend instanceof ChatAccessError);
+    await store(first).unblockMember({ actorId: owner, otherId: member });
+    await first.query("BEGIN");
+    transactionOpen = true;
+    await store(first).blockMember({ actorId: owner, conversationId: firstDirect, memberId: member });
+    const blockedCreate = store(second).createDirect({ actorId: member, otherId: owner })
+      .then(() => null, (error: unknown) => error);
+    let createWaiting = false;
+    for (let attempt = 0; attempt < 50 && !createWaiting; attempt++) {
+      const state = await first.query<{ blocked: boolean }>(
+        "SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked", [pid.rows[0].pid],
+      );
+      createWaiting = state.rows[0].blocked;
+      if (!createWaiting) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(createWaiting, "direct creation should wait for the pending block");
+    await first.query("COMMIT");
+    transactionOpen = false;
+    assert.ok(await blockedCreate instanceof ChatAccessError);
+    await first.query("BEGIN");
+    transactionOpen = true;
     await store(first).leaveGroup({ actorId: member, conversationId });
     const pending = store(second).sendMessage({ actorId: member, conversationId, body: "Too late" })
       .then(() => null, (error: unknown) => error);
@@ -111,6 +193,32 @@ test("concurrent direct creation and group departure remain safe", {
     transactionOpen = false;
     assert.ok(await pending instanceof ChatAccessError);
     assert.deepEqual(await store(first).listMessages({ actorId: owner, conversationId }), []);
+
+    for (const operation of ["edit", "delete"] as const) {
+      const group = await store(first).createGroup({ actorId: owner, title: "Mutation race", memberIds: [member] });
+      const message = await store(first).sendMessage({ actorId: member, conversationId: group, body: "Original" });
+      await first.query("BEGIN");
+      transactionOpen = true;
+      await store(first).leaveGroup({ actorId: member, conversationId: group });
+      const change = operation === "edit"
+        ? store(second).editMessage({ actorId: member, conversationId: group, messageId: message.id, body: "Changed" })
+        : store(second).deleteMessage({ actorId: member, conversationId: group, messageId: message.id });
+      const result = change.then(() => null, (error: unknown) => error);
+      let mutationBlocked = false;
+      for (let attempt = 0; attempt < 50 && !mutationBlocked; attempt++) {
+        const state = await first.query<{ blocked: boolean }>(
+          "SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked",
+          [pid.rows[0].pid],
+        );
+        mutationBlocked = state.rows[0].blocked;
+        if (!mutationBlocked) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.ok(mutationBlocked, `${operation} should wait for membership deletion`);
+      await first.query("COMMIT");
+      transactionOpen = false;
+      assert.ok(await result instanceof ChatAccessError);
+      assert.equal((await store(first).listMessages({ actorId: owner, conversationId: group }))[0].body, "Original");
+    }
   } finally {
     if (transactionOpen) await first.query("ROLLBACK");
     await first.query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, member]]);
@@ -151,6 +259,19 @@ test("session-bound chat works with the Neon HTTP driver", {
     assert.equal(messages[0].body, "Hello over HTTP");
     assert.equal(messages[0].authorName, "Test");
     assert.ok(messages[0].createdAt instanceof Date);
+    await chat.blockMember(bob, conversationId, alice);
+    actorId = alice;
+    await assert.rejects(chat.sendMessage(alice, conversationId, "Blocked over HTTP"), ChatAccessError);
+    actorId = bob;
+    await chat.unblockMember(bob, alice);
+    actorId = alice;
+    await chat.editMessage(alice, conversationId, sent.id, "Edited over HTTP");
+    actorId = bob;
+    assert.equal((await chat.listMessages(bob, conversationId))[0].body, "Edited over HTTP");
+    actorId = alice;
+    await chat.deleteMessage(alice, conversationId, sent.id);
+    actorId = bob;
+    assert.deepEqual(await chat.listMessages(bob, conversationId), []);
     actorId = alice;
     const groupId = await chat.createGroup(alice, "HTTP group", [bob]);
     actorId = bob;

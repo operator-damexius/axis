@@ -15,6 +15,20 @@
       "when": 1797343417884,
       "tag": "0001_supreme_nighthawk",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797441661204,
+      "tag": "0002_pink_chimera",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797444203587,
+      "tag": "0003_cuddly_randall",
+      "breakpoints": true
     }
   ]
 }

@@ -85,21 +85,124 @@
   overflow-y: auto;
 }
 
+.messages-conversation-row {
+  position: relative;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+
+.messages-conversation-row:hover,
+.messages-conversation-row.is-active {
+  border-color: #373943;
+  background: #1b1c23;
+}
+
 .messages-conversation {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 12px;
-  border: 1px solid transparent;
-  border-radius: 9px;
   padding: 11px 9px;
   transition: background-color var(--motion-feedback) ease-out, border-color var(--motion-feedback) ease-out;
 }
 
-.messages-conversation:hover,
-.messages-conversation.is-active {
-  border-color: #373943;
-  background: #1b1c23;
+.messages-conversation-row.is-active .messages-conversation {
+  padding-right: 52px;
+}
+
+.conversation-menu > summary {
+  position: absolute;
+  top: 14px;
+  right: 3px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 7px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.conversation-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.conversation-menu > summary:hover,
+.conversation-menu > summary:focus-visible {
+  background: #343640;
+}
+
+.conversation-menu-panel {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid #373943;
+  padding: 14px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.conversation-menu-panel summary,
+.messages-blocked summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.conversation-menu-panel p,
+.messages-blocked p {
+  margin: 6px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.conversation-menu-panel .messages-error {
+  color: #ffaaa7;
+}
+
+.conversation-profile {
+  display: grid;
+  border-top: 1px solid #373943;
+  padding: 8px 0;
+}
+
+.conversation-profile span {
+  color: var(--text-secondary);
+}
+
+.conversation-profile p {
+  white-space: pre-wrap;
+}
+
+.conversation-report {
+  display: grid;
+  gap: 8px;
+}
+
+.conversation-report label {
+  display: grid;
+  gap: 4px;
+}
+
+.conversation-report select {
+  width: 100%;
+  border: 1px solid #363943;
+  border-radius: 7px;
+  padding: 8px;
+  background: #191b23;
+  color: var(--text-primary);
+}
+
+.messages-blocked {
+  margin: 14px 8px 0;
+  font-size: 14px;
+}
+
+.messages-blocked-member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
 }
 
 .messages-conversation-copy {
@@ -379,6 +482,28 @@
   border-color: #84403e;
   border-radius: 12px 12px 3px 12px;
   background: #572522;
+}
+
+.message-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.message-actions form {
+  text-align: right;
+}
+
+.message-actions .messages-error {
+  display: block;
+}
+
+.message-edit {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .messages-composer {
